@@ -9,7 +9,7 @@ When Gemini returns a network error (like 503 overload), should the retry logic:
 
 **Why I recommend A:** The tests show a generic `RuntimeError` being raised. Catching all exceptions during the API call and retrying makes the desk more resilient to any transient network or server issue. The 3-attempt limit prevents infinite loops.
 
-[Answer]:
+[Answer]: A
 
 ---
 
@@ -22,7 +22,7 @@ If Gemini's response has no text (empty string or None), should `call_gemini()`:
 
 **Why I recommend A:** An empty reply is a valid response (Gemini might have filtering rules that block certain outputs). The handler already checks for empty messages from the user, so it can handle empty replies too.
 
-[Answer]:
+[Answer]: A."Return the empty string as it is."
 
 ---
 
@@ -35,7 +35,7 @@ When a call needs retries, should the returned duration include:
 
 **Why I recommend A:** From the desk's perspective, the employee waits the entire time from when they send the message until they get a reply. This total duration is most useful for understanding the user experience and service-level metrics.
 
-[Answer]:
+[Answer]: A."Yes: the total time, including the retries and waits, as the docstring says."
 
 ---
 
@@ -48,7 +48,7 @@ When all 3 attempts fail, what message should GeminiAPIError contain:
 
 **Why I recommend A:** `handler.py` already turns the GeminiAPIError into a friendly message for the employee. The error message in the exception is logged and helps developers debug, but doesn't need every internal detail.
 
-[Answer]:
+[Answer]: A."A short message such as 'Failed to reach Gemini after 3 attempts'; handler.py turns it into the friendly reply. Nothing logs the key or the settings."
 
 ---
 
@@ -61,7 +61,7 @@ Should `call_gemini()` check that the API key exists before calling Gemini:
 
 **Why I recommend B:** If the key is missing, `genai.Client()` will raise an exception, which the retry logic will catch. After 3 attempts (which will all fail instantly), `call_gemini()` raises `GeminiAPIError`. This keeps the function simpler with one error-handling path.
 
-[Answer]:
+[Answer]: A
 
 ---
 
@@ -74,7 +74,7 @@ The `system_instruction` parameter might be an empty string. Should `call_gemini
 
 **Why I recommend A:** The function signature says it takes a `system_instruction` string, and the test explicitly checks that it's passed to the config. Gemini's API accepts empty instructions without issue, so there's no need for special handling.
 
-[Answer]:
+[Answer]: A
 
 ---
 
