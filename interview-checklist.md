@@ -37,7 +37,7 @@ For each question, write two or three sentences in your own words, with one real
 
 1. added gemini api, requests hits the gemini server via the gemini api, server gives respnse, if api fails or limits me, there will be at max 3 retries, 1st req takes 82 tokes, and 4s, the second req takes 53 tokens and 1.2s.
 2. In Module 2, where Gemini searches the company handbook before answering questions. The system retrieves the 5 most relevant sections from the handbook. ensured that Gemini cannot cite rules that don't actually exist in the search results. This makes answers more reliable and allows the finance team to verify their sources.
-3.
+3. in mod 3, implemented claim my expense using decorator @mcp.tool, for each employee there is an employee id, which acts as an asker id, if there is no asker id, no repsonse will be returned, for valid asker id open the csv file to get the proper data, in the csv data only the row where the aker id = employee id is returned as json. the agent is not allowed to accept a req with no asker id, or respond to an asker id which is not an employee id.
 4.
 5.
 6.
