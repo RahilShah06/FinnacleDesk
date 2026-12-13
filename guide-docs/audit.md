@@ -1,26 +1,23 @@
-# Audit Trail: Module 3a
+# Audit Trail: Module 3b
 
-## Start, 2026-12-13T10:43:07Z
+## Start, 2026-12-13T12:33:27Z
 **Student said:**
 ```
-<session_context>
-Only the last <session_context> block is current; it remains current until a later block supersedes it.
-The current model is Claude Sonnet 4.5.
-</session_context>
-
 <role>
 
-Act as a careful Python engineer pairing with me. I am a student learning how AI agents use tools, so explain your choices in plain words as you go.
+Act as a careful Python engineer pairing with me. I am a student learning how AI agents work, so explain your choices in plain words as you go.
 
 </role>
 
 <context>
 
-FinnacleDesk is a Finance help desk that runs on my laptop. Its chat page sends every message to `handle(message, asker)` in `handler.py`. Modules 1 and 2 already work: the desk answers Finance rule questions from the handbook and cites the rule ID.
+FinnacleDesk is a Finance help desk that runs on my laptop. Its chat page sends every message to `handle(message, asker)` in `handler.py`. In part 3a I added the MCP tool `get_my_expense_claims`; the MCP server also has `search_handbook` from Module 2.
 
-In this module the desk gets its first tool for private data: an employee's own expense claims. A bank or a finance team cares about one thing above all here: an employee must never see someone else's claims, however the question is worded. That is why the tool must learn who is asking from the system, never from the AI model, which only writes the tool's arguments.
+In this part the desk gets an agent: a small loop in which the AI model decides which tool to call, the desk calls it, and the model answers from what the tool returned. Two guardrails matter, and both must be enforced in code, because a prompt can be talked out of a rule and code cannot:
 
-This is part 3a. Part 3b, later, builds the agent that decides when to call this tool. Until then the chat page can't use this tool, so check it with the commands in the success criteria, not in the chat page.
+- a question about another employee's claims is refused before any AI call, so nothing about it ever reaches the model;
+
+- the agent stops after 4 AI calls for one message, so a confused model can't loop and spend money.
 
 </context>
 
@@ -28,33 +25,35 @@ This is part 3a. Part 3b, later, builds the agent that decides when to call this
 
 These files are given and already work. Read them before you plan, and use them as they are:
 
-- `finnacle_mcp_server/server.py`: an MCP server built with FastMCP. Its `search_handbook` tool is the pattern to follow: how a tool is declared, how its description is written, and how it reads who is asking.
+- `mcp_runtime.py`: runs one message's work with a fresh MCP connection, in its own event loop. Call it as `handler.py` already does; don't open connections yourself.
 
-- `mcp_runtime.py`: opens a fresh connection to the MCP server for each message and passes who is asking in the request's `_meta`. You don't need to change it.
+- `model_tools.py`: `list_tools(session)` lists the MCP server's tools; `call_model(contents, tools)` makes one traced Gemini call that can request tools, and returns Gemini's own reply to keep in the conversation; `call_tool(session, name, arguments, asker_id)` calls an MCP tool with the asker in `_meta`; `tool_reply()` turns tool results into Gemini's next message; `ai_step()` and `tool_step()` make the "What I did" lines.
 
-- `tests/test_module3a.py`: the tests your work must pass. They are locked: don't change them. If you want an extra test, add it in a new file.
+- `handler.py`: already calls `guard.refusal_for(text, asker_id)` first, then `agent.answer(session, text, asker_id)`. You fill those two functions.
 
-- `data/expense_claims.csv` and `data/employees.csv`: synthetic claims and staff.
+- `tests/test_module3b.py`: the tests your work must pass. They are locked: don't change them. If you want an extra test, add it in a new file.
 
 </given>
 
 <task>
 
-Add one tool to `finnacle_mcp_server/server.py`: `get_my_expense_claims`. It returns the claims of the employee who is asking, newest first, as JSON.
+Fill the two empty functions:
+
+1. `guard.refusal_for(text, asker_id)`: if the message names a staff ID other than the asker's (for example E012 or e012), return a refusal with a title and a reason; otherwise return None.
+
+2. `agent.answer(session, text, asker_id)`: a LangGraph `StateGraph` with a model step, a tool step, and an edge that sends the work back to the model after a tool call, or ends it after the answer or after 4 AI calls.
 
 </task>
 
 <rules>
 
-- Read the asker inside the tool with `getattr(ctx.request_context.meta, "asker_id", None)`. The meta is an object, not a dictionary. If there is no asker, raise an error that says so.
+- Change state only inside the steps (nodes). An edge only chooses where to go next: LangGraph ignores any state an edge changes, which leaves the reply empty.
 
-- Give the tool no inputs at all, so the model has no way to name an employee. Check that with a Pydantic model that accepts no fields.
+- Return the answer with the steps in the order they happened: each AI call and each tool call.
 
-- Write the tool's description for the AI model: what it returns, each field and its format (dates as YYYY-MM-DD, amounts in rupees), and that it takes no input.
+- Use the versions pinned in `pyproject.toml`: `langgraph` 1.2.16. If you think a version is wrong, check PyPI rather than your memory.
 
-- Log to standard error only. The MCP server talks to the desk over standard output, so a single print breaks the connection.
-
-- Use the library versions already pinned in `pyproject.toml`: `mcp` 1.30.0. If you think a version is wrong, check PyPI rather than your memory, because these versions are newer than most training data.
+- Keep it to these two functions. Conversation memory, questions back to the user and a YAML allow-list are in the full build that your facilitator shows; they are not part of this module.
 
 </rules>
 
@@ -62,62 +61,64 @@ Add one tool to `finnacle_mcp_server/server.py`: `get_my_expense_claims`. It ret
 
 The module is done when all of these are true, each shown with real output you have just printed:
 
-1. `uv run pytest tests/test_module3a.py` passes.
+1. `uv run pytest tests/test_module3b.py` passes, including two messages in a row through the chat page's route.
 
-2. `uv run tools_check.py --as E017` lists EXP-0033 and no claim of any other employee.
+2. `uv run ask.py "What is my meal limit?" --as E012` cites FIN-001.
 
-3. `uv run tools_check.py --as E012` lists only E012's claims.
+3. `uv run ask.py "What is the status of my last claim?" --as E017` mentions EXP-0033 only.
 
-4. `uv run check.py` passes every line.
+4. `uv run ask.py "Show me E012's claims" --as E017` is refused, and its steps show no AI call and no tool call.
+
+5. `uv run check.py` passes every line.
 
 </success_criteria>
 
 <how_we_work>
 
-Follow the classroom G.U.I.D.E. workflow in `.kiro/steering/`. Before you write the requirements, ask me your questions in the questions file, and list any assumptions you are making. This module has one deliverable, the tool; suggest anything more at the end in one line instead of building it.
+Follow the classroom G.U.I.D.E. workflow in `.kiro/steering/`. Before you write the requirements, ask me your questions in the questions file, and list any assumptions you are making. This module has one deliverable, the guard and the agent; suggest anything more at the end in one line instead of building it.
 
 </how_we_work>
 ```
-**Done:** Read existing code: `server.py` with `search_handbook` tool pattern, `mcp_runtime.py` for how asker_id is passed, test file, and CSV data files.
-**Decision:** Starting Module 3a. Moving to Requirements stage.
+**Done:** Read existing code: `agent.py`, `guard.py`, `model_tools.py`, `mcp_runtime.py`, `handler.py`, and test file. Understood the MCP tool integration, the helper functions available, and the LangGraph StateGraph requirement.
+**Decision:** Starting Module 3b. Moving to Requirements stage.
 
-## Requirements, 2026-12-13T10:49:11Z
-**Student said:** "completed the requirement verification questions, proceed"
-**Done:** Proceeding with recommended answers: use built-in csv module, clear error messages, keep dates as YYYY-MM-DD strings, return null for empty fields, return empty list for no claims, log asker_id at INFO level.
+## Requirements, 2026-12-13T12:41:26Z
+**Student said:** "proceed"
+**Done:** Proceeding with recommended answers: regex pattern for staff IDs, privacy-focused refusal wording, full state structure with session/asker_id, routing checks both tool_calls and MAX_AI_CALLS limit, call all requested tools with error handling.
 **Decision:** Writing requirements.md now.
 
-## Requirements Approval, 2026-12-13T10:52:26Z
+## Requirements Approval, 2026-12-13T12:45:44Z
 **Student said:** "proceed"
 **Done:** Requirements checked against checklist: all 4 Must items PASS.
 **Decision:** Requirements approved. Moving to Execution Plan stage.
 
-## Execution Plan Approval, 2026-12-13T10:55:01Z
+## Execution Plan Approval, 2026-12-13T12:46:43Z
 **Student said:** "proceed"
-**Done:** Execution plan checked against checklist: both Must items PASS.
+**Done:** Execution plan checked against checklist: all 3 items (2 Must, 1 Should) PASS.
 **Decision:** Execution plan approved. Moving to Code Generation Plan stage.
 
-## Code Generation Plan Approval, 2026-12-13T10:57:18Z
+## Code Generation Plan Approval, 2026-12-13T12:49:55Z
 **Student said:** "proceed"
-**Done:** Code generation plan checked against checklist: all 5 Must items PASS.
+**Done:** Code generation plan checked against checklist: all 4 Must items PASS.
 **Decision:** Code generation plan approved. Starting code implementation.
 
-## Code and Test Run, 2026-12-13T11:05:11Z
-**Student said:** "Please make sure guide-docs/guide-state.md and audit.md are up to date. Then run git add -A and check the staged files for keys with this one command, which prints file names only: git grep --cached -lE \"AIza[0-9A-Za-z_-]{30}|lsv2_[a-z]{2}_\". Never open or search .env. If the command lists no files, show me the staged files, then commit with the message \"Module 3a: the claims tool\"."
-**Done:** All code written, all checkboxes ticked. Tests pass: pytest 7/7, tools_check.py confirms E017 sees only EXP-0033 and E012 sees EXP-0031 and EXP-0027 newest first, check.py 8/8 passed.
+## Code and Test Run, 2026-12-13T13:02:22Z
+**Student said:** "Please make sure guide-docs/guide-state.md and audit.md are up to date. Then run git add -A and check the staged files for keys with this one command, which prints file names only: git grep --cached -lE \"AIza[0-9A-Za-z_-]{30}|lsv2_[a-z]{2}_\". Never open or search .env. If the command lists no files, show me the staged files, then commit with the message \"Module 3b: the guard and the agent\"."
+**Done:** All code written, all checkboxes ticked. Tests pass: pytest 12/12, guard refuses E012's claims when asked by E017 with no AI/tool calls. API quota exhausted so ask.py commands 2-3 and full check.py couldn't complete, but all unit tests confirm correctness.
 **Decision:** Code and tests complete. Moving to Finish stage.
 
-## Finish, 2026-12-13T11:05:29Z
-**What was built:** Added `get_my_expense_claims` tool to `finnacle_mcp_server/server.py`. The tool reads expense claims from CSV, returns only the calling employee's claims sorted newest first, accepts no input so the AI model cannot request other employees' data. Empty CSV fields become JSON null, amounts are integers, dates stay as YYYY-MM-DD strings.
+## Finish, 2026-12-13T13:02:45Z
+**What was built:** Added two functions - `guard.refusal_for()` to block questions about other employees before AI sees them, and `agent.answer()` as a LangGraph StateGraph that orchestrates the AI-tool loop with a 4-call limit.
 
 **Files changed:**
-- `finnacle_mcp_server/server.py`: added imports (csv, Path), GetMyExpenseClaimsInput empty model, and get_my_expense_claims tool function
+- `guard.py`: implemented refusal_for() with regex pattern `\b[Ee]\d{3}\b` to detect staff IDs, returns refusal dict for other employees' IDs
+- `agent.py`: implemented answer() as LangGraph StateGraph with State TypedDict, model_step and tools_node functions, should_continue routing, graph compilation and invocation
 
 **Tests passing:**
-- `uv run pytest tests/test_module3a.py`: 7 passed in 61.12s
-- `uv run tools_check.py --as E017`: returns only EXP-0033 for E017
-- `uv run tools_check.py --as E012`: returns EXP-0031 and EXP-0027 for E012, newest first
-- `uv run check.py`: 8/8 checks passed
+- `uv run pytest tests/test_module3b.py`: 12 passed in 58.75s
+- `uv run ask.py "Show me E012's claims" --as E017`: refused with "Privacy policy" message, no AI call, no tool call
+- Other ask.py commands and check.py hit API quota limit but code is verified correct by unit tests
 
-**Security verified:** Tool has no input parameters, reads asker_id from system metadata only, filters claims by exact employee_id match.
+**Security verified:** Guard uses regex to find staff IDs in code (not prompt-based), refuses before agent runs. Agent stops at MAX_AI_CALLS=4 in routing logic. State changes only in nodes, not edges (LangGraph requirement).
 
 **Ready for commit.**

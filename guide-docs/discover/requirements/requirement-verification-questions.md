@@ -1,96 +1,96 @@
-# Requirement Verification Questions: Module 3a
+# Requirement Verification Questions: Module 3b
 
 Please answer each question by filling in the `[Answer]:` line. Choose one of the given options (A, B, C, D, or Other) and add any details if you choose "Other".
 
 ---
 
-## Question 1: CSV parsing approach
-The tool needs to read `data/expense_claims.csv`. Which library should it use?
+## Question 1: Staff ID pattern matching
+The guard needs to find staff IDs like E012 or e012 in the message text. How should it match them?
 
 **Options:**
-- A. Python's built-in `csv` module (simple, no dependencies)
-- B. `pandas` (powerful but adds a large dependency)
-- C. Read the file manually line by line
+- A. Regular expression `\b[Ee]\d{3}\b` (word boundaries, E or e, three digits)
+- B. Simple string search for "E0" or "e0"
+- C. Split on spaces and check each word
 - D. Other (please describe)
 
-**Recommended:** A - The built-in `csv` module is sufficient for reading a simple CSV file, matches the project's minimalist approach, and adds no dependency.
+**Recommended:** A - A regex with word boundaries ensures we match complete IDs (E012) but not substrings in URLs or longer codes. Case-insensitive matching handles both E012 and e012.
 
-[A]:
+[Answer]:
 
 ---
 
-## Question 2: Error message when asker is missing
-If `ctx.request_context.meta` has no `asker_id`, what should the error say?
+## Question 2: Refusal message wording
+When the guard refuses a message asking about another employee's claims, what should the refusal say?
 
 **Options:**
-- A. "Missing asker_id in request metadata"
-- B. "Unauthorized: no employee context"
-- C. "This tool requires an authenticated employee"
+- A. "Access denied" / "You cannot view other employees' data"
+- B. "Privacy policy" / "For privacy reasons, you can only see your own expense claims"
+- C. "Not allowed" / "This request names another employee's ID and cannot be processed"
 - D. Other (please describe)
 
-**Recommended:** A - Clear and direct, states exactly what's missing for debugging.
+**Recommended:** B - Clear, friendly wording that explains the privacy boundary without sounding harsh. It tells the employee what they *can* do (see their own claims).
 
-[A]:
+[Answer]:
 
 ---
 
-## Question 3: Return format for dates
-The CSV has dates like `2026-12-07`. Should the tool return them as:
+## Question 3: LangGraph state structure
+The agent's StateGraph needs to track the conversation, steps, tokens, etc. What fields should the state TypedDict include?
 
 **Options:**
-- A. Strings in YYYY-MM-DD format (as they are in the CSV)
-- B. Convert to ISO 8601 with time (2026-12-07T00:00:00Z)
-- C. Convert to Python date objects (let JSON serializer handle format)
+- A. Only: contents (conversation), steps, ai_calls, tokens
+- B. contents, steps, ai_calls, input_tokens, output_tokens, total_tokens, tool_results
+- C. Everything from option B plus session and asker_id
 - D. Other (please describe)
 
-**Recommended:** A - Keep the existing format, simple and clear, matches what's in the CSV and what the tests expect.
+**Recommended:** C - The state needs the conversation (contents), accumulated steps and token counts for the return value, tool_results to collect what tools returned, and session/asker_id to call tools without passing them as function arguments everywhere.
 
-[A]:
+[Answer]:
 
 ---
 
-## Question 4: Handling of decided_by field
-The `decided_by` column in the CSV is empty for pending claims. Should the tool:
+## Question 4: Routing logic after model step
+After the model step, when should the edge route to the tool step vs ending?
 
 **Options:**
-- A. Return `null` for empty fields
-- B. Return an empty string `""`
-- C. Omit the field entirely from pending claims
+- A. If the model's response has tool_calls and ai_calls < MAX_AI_CALLS, go to tool step; otherwise end
+- B. Always go to tool step (let the tool step handle empty tool_calls)
+- C. If tool_calls exist, go to tool step; ignore the ai_calls limit
 - D. Other (please describe)
 
-**Recommended:** A - JSON `null` clearly indicates "no value yet" vs an empty string which could be ambiguous.
+**Recommended:** A - The edge checks both conditions: the model asked for tools AND we haven't hit the 4-call limit. If either fails, the agent ends.
 
-[A]:
+[Answer]:
 
 ---
 
-## Question 5: Response when employee has no claims
-If an employee exists but has no claims (or is unknown like E999), should the tool:
+## Question 5: Tool step behavior
+The tool step receives a list of tool_calls from the model. What should it do?
 
 **Options:**
-- A. Return an empty list `[]`
-- B. Return an error "No claims found"
-- C. Return `null`
+- A. Call each tool, collect results, append tool_reply() to contents, record tool_step() for each
+- B. Call only the first tool (Gemini 3 usually asks for one at a time)
+- C. Call each tool but skip recording steps
 - D. Other (please describe)
 
-**Recommended:** A - An empty list is the natural result for "zero claims", consistent with how search results work. The test expects this.
+**Recommended:** A - Call every tool the model requested, build the tool_reply() message for Gemini's next turn, and record a tool_step for each so the user sees what happened.
 
-[A]:
+[Answer]:
 
 ---
 
-## Question 6: Logging level for the tool call
-When the tool is called, what should be logged to stderr?
+## Question 6: Handling tool errors
+If a tool call raises an exception (e.g., MCP server error), what should the agent do?
 
 **Options:**
-- A. Log the asker_id at INFO level, like `search_handbook` does
-- B. Log the asker_id and number of claims returned
-- C. No logging (keep it silent)
+- A. Let the exception bubble up and fail the whole message
+- B. Catch it, record the error in tool_reply() as {"error": str(e)}, and let the model try to recover
+- C. Catch it, end the agent immediately with a system error message
 - D. Other (please describe)
 
-**Recommended:** A - Consistent with the existing `search_handbook` pattern, helps with debugging without cluttering logs.
+**Recommended:** B - The model might be able to answer despite one tool failing, or explain the error to the user. The tool_reply() format already supports {"error": ...} for this case.
 
-[A]:
+[Answer]:
 
 ---
 
@@ -98,14 +98,16 @@ When the tool is called, what should be logged to stderr?
 
 Based on the task description and existing code, I'm making these assumptions unless you say otherwise:
 
-1. **Sort order:** "Newest first" means sort by `expense_date` descending, then by `claim_id` descending if dates match.
+1. **Initial conversation:** The agent starts with a single user message: `[types.Content(role="user", parts=[types.Part(text=text)])]`
 
-2. **Field inclusion:** All CSV columns except the header row will be included in each claim's JSON.
+2. **State updates:** Each node (model_step, tool_step) modifies the state dict in place. The routing edge only reads state; it doesn't modify it.
 
-3. **Data types:** Amounts stay as integers (rupees), dates as strings (YYYY-MM-DD format), all other fields as strings.
+3. **Token accumulation:** input_tokens, output_tokens, and total_tokens are summed across all AI calls in the conversation.
 
-4. **Case sensitivity:** Employee IDs like "E017" are case-sensitive matches against the CSV's `employee_id` column.
+4. **Tool results format:** Each entry in tool_results is `{"name": tool_name, "data": result}` where result is the parsed JSON from the tool (or an Exception if it failed).
 
-5. **Input validation:** Since the tool accepts no inputs, the only validation needed is checking that `asker_id` exists in the metadata.
+5. **Final reply:** If the agent stops at MAX_AI_CALLS without a text reply, return an empty string "" for the reply field.
+
+6. **Case-insensitive ID matching:** The guard treats E012, e012, E012 interchangeably when checking if the message names another employee.
 
 Do these assumptions match your understanding? If anything needs to change, please note it in your answer.

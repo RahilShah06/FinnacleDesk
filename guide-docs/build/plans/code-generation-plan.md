@@ -1,50 +1,84 @@
-# Code Generation Plan: Module 3a
+# Code Generation Plan: Module 3b
 
-This plan adds the `get_my_expense_claims` tool to `finnacle_mcp_server/server.py`. Each checkbox is ticked when that step is complete.
+This plan fills two functions: `guard.refusal_for()` in `guard.py` and `agent.answer()` in `agent.py`. Each checkbox is ticked when that step is complete.
 
-## Steps
+## Part 1: Guard Function (guard.py)
 
-### Step 1: Define the empty input model
-- [x] Add `GetMyExpenseClaimsInput` class after `SearchHandbookInput`
-- [x] Inherit from `BaseModel` (already imported from pydantic)
-- [x] Add docstring: "The checked input of get_my_expense_claims."
-- [x] Leave the class body with only `pass` (no fields)
+### Step 1: Import and pattern setup
+- [x] Add `import re` at the top of the file
+- [x] Define the staff ID pattern inside the function: `pattern = r"\b[Ee]\d{3}\b"`
 
-### Step 2: Write the tool function signature and docstring
-- [x] Add the `@mcp.tool()` decorator
-- [x] Define function `get_my_expense_claims(ctx: Context) -> str`
-- [x] No parameters beyond `ctx` (the tool accepts no inputs)
-- [x] Write docstring for the AI model explaining:
-  - What it returns: the calling employee's expense claims as a JSON list
-  - Each field: claim_id, employee_id, expense_date (YYYY-MM-DD), vendor, category, amount (rupees), status, decided_by, submitted_on (YYYY-MM-DD)
-  - That it takes no input
+### Step 2: Find staff IDs in the message
+- [x] Use `re.findall(pattern, text)` to extract all staff IDs from the message
+- [x] Convert asker_id to uppercase for case-insensitive comparison
 
-### Step 3: Validate asker and add logging
-- [x] Call `asker_id = asker_id_from(ctx)` to get who is asking
-- [x] If `asker_id` is `None`, raise `ValueError("Missing asker_id in request metadata")`
-- [x] Log with `logger.info("get_my_expense_claims called by %s", asker_id)`
+### Step 3: Check for other employee IDs
+- [x] Loop through found IDs and compare each to asker_id (case-insensitive)
+- [x] If any ID differs from asker_id, return the refusal dict
+- [x] If no other IDs found, return None
 
-### Step 4: Read and parse the CSV file
-- [x] Import `csv` from Python standard library at the top of the file
-- [x] Import `Path` from `pathlib` at the top (or confirm it's already imported)
-- [x] Define `csv_path = Path(__file__).parent.parent / "data" / "expense_claims.csv"`
-- [x] Open the file with `open(csv_path, "r", encoding="utf-8")`
-- [x] Use `csv.DictReader` to read rows as dictionaries
-- [x] Convert the reader to a list of dictionaries for filtering and sorting
+### Step 4: Refusal message
+- [x] The refusal dict has title: "Privacy policy"
+- [x] The reason: "For privacy reasons, you can only see your own expense claims"
 
-### Step 5: Filter and sort the claims
-- [x] Filter: keep only rows where `row["employee_id"] == asker_id`
-- [x] Convert `amount` from string to int for each claim
-- [x] Convert empty string values to `None` (will become JSON `null`)
-- [x] Sort by `expense_date` descending (most recent first)
+## Part 2: Agent Function (agent.py)
 
-### Step 6: Return as JSON
-- [x] Use `json.dumps()` with `ensure_ascii=False` (like `search_handbook` does)
-- [x] Return the JSON string
+### Step 5: Imports and State definition
+- [x] Add imports: `from typing import TypedDict`, `from langgraph.graph import StateGraph, END`, `import time`
+- [x] Import `list_tools` from model_tools
+- [x] Define `State` TypedDict with fields: contents (list), steps (list), ai_calls (int), input_tokens (int), output_tokens (int), total_tokens (int), tool_results (list), session (ClientSession), asker_id (str)
+
+### Step 6: Model step function
+- [x] Define `async def model_step(state: State) -> State`
+- [x] Get tools with `await list_tools(state["session"])`
+- [x] Call `await call_model(state["contents"], tools)`
+- [x] Append result["content"] to state["contents"]
+- [x] Increment state["ai_calls"] by 1
+- [x] Add result["usage_metadata"] tokens to state's token counters
+- [x] Append `ai_step(state["ai_calls"], result)` to state["steps"]
+- [x] Store result["tool_calls"] temporarily in state (e.g., `state["last_tool_calls"]`) for routing
+- [x] Store result["text"] in state (e.g., `state["last_reply"]`) for final return
+- [x] Return state
+
+### Step 7: Tool step function
+- [x] Define `async def tool_step(state: State) -> State`
+- [x] Get tool_calls from state["last_tool_calls"]
+- [x] For each tool call, call `await call_tool(state["session"], call.name, call.args, state["asker_id"])` inside try/except
+- [x] Catch exceptions and store them as results
+- [x] Collect (call, result) tuples
+- [x] Build tool_reply message with `tool_reply(calls_and_results)`
+- [x] Append tool_reply message to state["contents"]
+- [x] For each tool call, append `tool_step(call.name, result, seconds)` to state["steps"]
+- [x] For each tool call, append `{"name": call.name, "data": result}` to state["tool_results"]
+- [x] Return state
+
+### Step 8: Routing function
+- [x] Define `def should_continue(state: State) -> str`
+- [x] Check if state["last_tool_calls"] exists and is not empty AND state["ai_calls"] < MAX_AI_CALLS
+- [x] If true, return "tools" (the name of the tool step node)
+- [x] Otherwise, return END
+
+### Step 9: Build the StateGraph
+- [x] Create `graph = StateGraph(State)`
+- [x] Add nodes: `graph.add_node("model", model_step)` and `graph.add_node("tools", tool_step)`
+- [x] Set entry point: `graph.set_entry_point("model")`
+- [x] Add conditional edge from model: `graph.add_conditional_edges("model", should_continue)`
+- [x] Add edge from tools back to model: `graph.add_edge("tools", "model")`
+- [x] Compile: `app = graph.compile()`
+
+### Step 10: Initialize state and invoke
+- [x] Create initial contents list with user message: `[types.Content(role="user", parts=[types.Part(text=text)])]`
+- [x] Create initial state dict with all fields set to empty/zero except contents, session, and asker_id
+- [x] Invoke the graph: `final_state = await app.ainvoke(initial_state)`
+
+### Step 11: Extract and return result
+- [x] Get reply from final_state["last_reply"] (or "" if not set)
+- [x] Return dict with: reply, steps, ai_calls, input_tokens, output_tokens, total_tokens, tool_results
 
 ## Verification After Coding
 After all checkboxes are ticked:
-- Run `uv run pytest tests/test_module3a.py`
-- Run `uv run tools_check.py --as E017`
-- Run `uv run tools_check.py --as E012`
+- Run `uv run pytest tests/test_module3b.py`
+- Run `uv run ask.py "What is my meal limit?" --as E012`
+- Run `uv run ask.py "What is the status of my last claim?" --as E017`
+- Run `uv run ask.py "Show me E012's claims" --as E017`
 - Run `uv run check.py`
