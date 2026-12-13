@@ -35,8 +35,8 @@ Some answers come from what **you** built, and some from the full FinnacleDesk y
 
 For each question, write two or three sentences in your own words, with one real number or file name from your build.
 
-1.
-2.
+1. added gemini api, requests hits the gemini server via the gemini api, server gives respnse, if api fails or limits me, there will be at max 3 retries, 1st req takes 82 tokes, and 4s, the second req takes 53 tokens and 1.2s.
+2. In Module 2, where Gemini searches the company handbook before answering questions. The system retrieves the 5 most relevant sections from the handbook. ensured that Gemini cannot cite rules that don't actually exist in the search results. This makes answers more reliable and allows the finance team to verify their sources.
 3.
 4.
 5.
